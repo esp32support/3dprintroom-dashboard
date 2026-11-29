@@ -153,7 +153,8 @@ function sameState(a, b) {
         && a.subtaskName === b.subtaskName
         && a.currentStart === b.currentStart
         && JSON.stringify(a.trayNowSeen) === JSON.stringify(b.trayNowSeen)
-        && (a.startTotalKwh ?? null) === (b.startTotalKwh ?? null);
+        && (a.startTotalKwh ?? null) === (b.startTotalKwh ?? null)
+        && Boolean(a.busy) === Boolean(b.busy);
 }
 
 async function pushTrayColorCorrection(env, state, traySeen, trays) {
@@ -329,12 +330,21 @@ async function runPrintWatch(env, snapshots) {
         startTotalKwh = null;   // consumed
     }
 
+    // A calibration (auto_cali_for_user_param.gcode, 0 layers) runs while gcode_state still reads FINISH/IDLE from the
+    // last print, so auto-off took it for idle and cut the plug mid-calibration (reported 2026-11-29). A real stage
+    // code (not -1 / 0 = printing / 255 = idle) while idle-eligible means the printer is busy. Only computed when
+    // idle-eligible, so `busy` does not flip on every stage change of a normal print (KV write budget).
+    const stageCur = snapshot.stageCur;
+    const busy = ["FINISH", "FAILED", "IDLE"].includes(gcodeState)
+        && Number.isInteger(stageCur) && ![-1, 0, 255].includes(stageCur);
+
     const newState = {
         gcodeState,
         subtaskName: subtaskName || state.subtaskName || "",
         currentStart: currentStart || state.currentStart || "",
         trayNowSeen: [...traySeen].sort((a, b) => a - b),
         startTotalKwh,
+        busy,
     };
 
     const oldState = {
@@ -343,6 +353,7 @@ async function runPrintWatch(env, snapshots) {
         currentStart: state.currentStart || "",
         trayNowSeen: [...(state.trayNowSeen || [])].sort((a, b) => a - b),
         startTotalKwh: state.startTotalKwh ?? null,
+        busy: Boolean(state.busy),
     };
 
     if (!sameState(newState, oldState)) {

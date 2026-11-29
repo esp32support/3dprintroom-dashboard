@@ -21,7 +21,7 @@ function jsonResponse(obj, status = 200) {
 }
 
 function emptyState() {
-    return { gcodeState: "", subtaskName: "", currentStart: "", trayNowSeen: [], startTotalKwh: null, idleSince: null };
+    return { gcodeState: "", subtaskName: "", currentStart: "", trayNowSeen: [], startTotalKwh: null, idleSince: null, busy: false };
 }
 
 function checkAuth(request, env) {
@@ -101,7 +101,10 @@ export async function onRequestPost(context) {
 
     let idleSince = existing.idleSince || null;
 
-    if (gcodeState === "IDLE" || gcodeState === "FINISH" || gcodeState === "FAILED") {
+    // busy: the printer is in a calibration/other stage while gcode_state still says FINISH/IDLE (see cron-worker) - not idle
+    const busy = body.busy === true;
+
+    if ((gcodeState === "IDLE" || gcodeState === "FINISH" || gcodeState === "FAILED") && !busy) {
         if (!idleSince) idleSince = new Date().toISOString();
     } else {
         idleSince = null;
@@ -136,6 +139,7 @@ export async function onRequestPost(context) {
         trayNowSeen: Array.isArray(body.trayNowSeen) ? body.trayNowSeen : [],
         startTotalKwh,
         idleSince,
+        busy,
     };
 
     await env.FILAMENT_KV.put(KV_KEY, JSON.stringify(state));
