@@ -2609,13 +2609,8 @@ function drawPowerChart()
 
     const rootStyle = getComputedStyle(document.documentElement);
 
-    // Each series is scaled to its OWN min/max range, not a shared axis -
-    // Watts/Volts/Amps live on wildly different scales (a couple of watts
-    // and well under 1 amp next to ~230 volts), so a shared axis would
-    // flatten two of the three lines to a near-invisible sliver.
+    // Watts only: volts and amps are in the collapsed "Details" block (the chart used to draw all three, each on its own scale).
     drawPowerSeries(powerChartCtx, powerHistory.map(p => p.w), width, height, padding, rootStyle.getPropertyValue("--green").trim());
-    drawPowerSeries(powerChartCtx, powerHistory.map(p => p.v), width, height, padding, rootStyle.getPropertyValue("--yellow").trim());
-    drawPowerSeries(powerChartCtx, powerHistory.map(p => p.a), width, height, padding, rootStyle.getPropertyValue("--blue").trim());
 }
 
 window.addEventListener("resize", schedulePowerChartDraw);

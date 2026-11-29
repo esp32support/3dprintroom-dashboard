@@ -646,14 +646,7 @@
                             <strong id="powerWatts">--</strong>
                             <span>W</span>
                         </div>
-                        <div class="powerMetric">
-                            <strong id="powerVolts">--</strong>
-                            <span>V</span>
-                        </div>
-                        <div class="powerMetric">
-                            <strong id="powerAmps">--</strong>
-                            <span>A</span>
-                        </div>
+                        
                     </div>
 
                     <dl class="statusList">
@@ -673,52 +666,12 @@
 
                 </article>
 
-                <article class="panel">
-
-                    <div class="panelHeader">
-                        <span>Min / Max / Average</span>
-                        <strong>This print</strong>
-                    </div>
-
-                    <div class="powerStatsTable">
-                        <div class="powerStatsHead">
-                            <span></span>
-                            <span>Min</span>
-                            <span>Max</span>
-                            <span>Avg</span>
-                        </div>
-                        <div class="powerStatsRow">
-                            <span class="powerStatsLabel"><i class="powerDot powerDotW"></i>W</span>
-                            <span id="powerMinW">--</span>
-                            <span id="powerMaxW">--</span>
-                            <span id="powerAvgW">--</span>
-                        </div>
-                        <div class="powerStatsRow">
-                            <span class="powerStatsLabel"><i class="powerDot powerDotV"></i>V</span>
-                            <span id="powerMinV">--</span>
-                            <span id="powerMaxV">--</span>
-                            <span id="powerAvgV">--</span>
-                        </div>
-                        <div class="powerStatsRow">
-                            <span class="powerStatsLabel"><i class="powerDot powerDotA"></i>A</span>
-                            <span id="powerMinA">--</span>
-                            <span id="powerMaxA">--</span>
-                            <span id="powerAvgA">--</span>
-                        </div>
-                    </div>
-
-                    <p class="hint powerStatsHint">Resets when a new print starts.</p>
-
-                </article>
-
                 <article class="panel powerChartPanel">
 
                     <div class="panelHeader">
                         <span>Power History</span>
                         <div class="powerLegend">
                             <span class="powerLegendItem"><i class="powerDot powerDotW"></i>W</span>
-                            <span class="powerLegendItem"><i class="powerDot powerDotV"></i>V</span>
-                            <span class="powerLegendItem"><i class="powerDot powerDotA"></i>A</span>
                         </div>
                     </div>
 
@@ -765,6 +718,56 @@
 
             </section>
 
+            <details class="panel powerDetails">
+                <summary>Details: volts, amps, min / max / average</summary>
+                <div class="powerMetrics powerMetricsVA">
+                        <div class="powerMetric">
+                            <strong id="powerVolts">--</strong>
+                            <span>V</span>
+                        </div>
+                        <div class="powerMetric">
+                            <strong id="powerAmps">--</strong>
+                            <span>A</span>
+                        </div>
+                </div>
+                <div>
+
+                    <div class="panelHeader">
+                        <span>Min / Max / Average</span>
+                        <strong>This print</strong>
+                    </div>
+
+                    <div class="powerStatsTable">
+                        <div class="powerStatsHead">
+                            <span></span>
+                            <span>Min</span>
+                            <span>Max</span>
+                            <span>Avg</span>
+                        </div>
+                        <div class="powerStatsRow">
+                            <span class="powerStatsLabel"><i class="powerDot powerDotW"></i>W</span>
+                            <span id="powerMinW">--</span>
+                            <span id="powerMaxW">--</span>
+                            <span id="powerAvgW">--</span>
+                        </div>
+                        <div class="powerStatsRow">
+                            <span class="powerStatsLabel"><i class="powerDot powerDotV"></i>V</span>
+                            <span id="powerMinV">--</span>
+                            <span id="powerMaxV">--</span>
+                            <span id="powerAvgV">--</span>
+                        </div>
+                        <div class="powerStatsRow">
+                            <span class="powerStatsLabel"><i class="powerDot powerDotA"></i>A</span>
+                            <span id="powerMinA">--</span>
+                            <span id="powerMaxA">--</span>
+                            <span id="powerAvgA">--</span>
+                        </div>
+                    </div>
+
+                    <p class="hint powerStatsHint">Resets when a new print starts.</p>
+
+                </div>
+            </details>
             <section class="panel powerControlPanel">
 
                 <div class="panelHeader">
