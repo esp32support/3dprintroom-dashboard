@@ -680,6 +680,22 @@
                     </div>
 
                 </article>
+                <article class="panel powerPlugControl">
+                    <div class="panelHeader">
+                        <span>Plug Control</span>
+                        <strong id="powerRelayState">--</strong>
+                    </div>
+                    <div class="powerSwitch" role="group" aria-label="Plug relay">
+                        <button type="button" class="powerSwitchBtn powerSwitchOn" id="powerOnBtn" disabled>ON</button>
+                        <button type="button" class="powerSwitchBtn powerSwitchOff" id="powerOffBtn" disabled>OFF</button>
+                    </div>
+                    <div class="powerCountdown">
+                        <span class="powerCountdownLabel">Auto power-off in</span>
+                        <strong id="powerCountdown">--</strong>
+                        <small id="powerCountdownNote"></small>
+                    </div>
+                    <p class="watchdogReason" id="powerToggleResult"></p>
+                </article>
 
             </section>
 
@@ -771,14 +787,8 @@
             <section class="panel powerControlPanel">
 
                 <div class="panelHeader">
-                    <span>Plug Control</span>
+                    <span>Timers and auto power-off</span>
                 </div>
-
-                <div class="powerToggleRow">
-                    <span>Plug relay: <strong id="powerRelayState">--</strong></span>
-                    <button type="button" class="infoBtn" id="powerToggleBtn" disabled>Turn OFF</button>
-                </div>
-                <p class="watchdogReason" id="powerToggleResult"></p>
 
                 <div class="timerSection">
                     <div class="powerToggleRow">

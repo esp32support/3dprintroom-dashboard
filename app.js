@@ -1901,14 +1901,7 @@ function setPowerOffline(reason)
     setText("powerTotal", "-- kWh");
 
     setText("powerRelayState", "--");
-
-    const toggleBtn = byId("powerToggleBtn");
-
-    if (toggleBtn)
-    {
-        toggleBtn.disabled = true;
-        toggleBtn.textContent = "Turn OFF";
-    }
+    setRelayButtons(null);
 
     lastRelayState = null;
 
@@ -1967,14 +1960,7 @@ function updatePower(data)
     {
         lastRelayState = data.relayState;
         setText("powerRelayState", data.relayState);
-
-        const toggleBtn = byId("powerToggleBtn");
-
-        if (toggleBtn)
-        {
-            toggleBtn.disabled = false;
-            toggleBtn.textContent = data.relayState === "ON" ? "Turn OFF" : "Turn ON";
-        }
+        setRelayButtons(data.relayState);
     }
 
     recordPowerSample(w, v, a);
@@ -7428,58 +7414,76 @@ if (rebootBtn)
     });
 }
 
-const powerToggleBtn = byId("powerToggleBtn");
-
-if (powerToggleBtn)
+// ON / OFF switches of the Plug Control card (one button per state, the active one shows the reported relay state).
+function setRelayButtons(state)
 {
-    powerToggleBtn.addEventListener("click", async () =>
-    {
-        // Always send the opposite of the last REPORTED state (not just
-        // flip a locally-tracked flag), so this stays correct even if the
-        // plug was switched by hand since the last poll.
-        const nextState = lastRelayState === "ON" ? "Off" : "On";
+    const onBtn = byId("powerOnBtn");
+    const offBtn = byId("powerOffBtn");
 
-        let confirmMsg = `Turn the plug ${nextState.toUpperCase()}?`;
+    if (!onBtn || !offBtn)
+        return;
 
-        if (nextState === "Off" && printerIsRunning)
-            confirmMsg = "A print is currently RUNNING - turning the plug off will cut power to the printer immediately and ruin the print. Are you sure?";
+    const known = state === "ON" || state === "OFF";
 
-        if (!window.confirm(confirmMsg))
-            return;
-
-        const resultEl = byId("powerToggleResult");
-
-        powerToggleBtn.disabled = true;
-        resultEl.textContent = "Publishing command...";
-
-        try
-        {
-            const res = await fetch("/api/trigger-power", {
-                method: "POST",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify({ state: nextState }),
-            });
-            const data = await res.json();
-
-            resultEl.textContent = res.ok
-                ? data.message
-                : `Error: ${data.error || res.statusText}`;
-        }
-        catch (err)
-        {
-            resultEl.textContent = `Request failed: ${err.message}`;
-        }
-        finally
-        {
-            // The button's label ("Turn ON"/"Turn OFF") only actually
-            // flips once the device's next poll reports the new
-            // relayState back through updatePower() - powerClientSetState
-            // forces that poll to happen right away rather than waiting
-            // out the normal interval, so this is a ~1s wait in practice.
-            powerToggleBtn.disabled = false;
-        }
-    });
+    onBtn.disabled = !known;
+    offBtn.disabled = !known;
+    onBtn.classList.toggle("active", state === "ON");
+    offBtn.classList.toggle("active", state === "OFF");
 }
+
+async function sendRelayState(nextState)
+{
+    // Already in that state: nothing to send (the button of the current state just stays lit).
+    if ((nextState === "On" ? "ON" : "OFF") === lastRelayState)
+        return;
+
+    let confirmMsg = `Turn the plug ${nextState.toUpperCase()}?`;
+
+    if (nextState === "Off" && printerIsRunning)
+        confirmMsg = "A print is currently RUNNING - turning the plug off will cut power to the printer immediately and ruin the print. Are you sure?";
+
+    if (!window.confirm(confirmMsg))
+        return;
+
+    const resultEl = byId("powerToggleResult");
+    const onBtn = byId("powerOnBtn");
+    const offBtn = byId("powerOffBtn");
+
+    if (onBtn) onBtn.disabled = true;
+    if (offBtn) offBtn.disabled = true;
+    resultEl.textContent = "Publishing command...";
+
+    try
+    {
+        const res = await fetch("/api/trigger-power", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ state: nextState }),
+        });
+        const data = await res.json();
+
+        resultEl.textContent = res.ok
+            ? data.message
+            : `Error: ${data.error || res.statusText}`;
+    }
+    catch (err)
+    {
+        resultEl.textContent = `Request failed: ${err.message}`;
+    }
+    finally
+    {
+        // The lit button only flips once the device's next poll reports the new relayState back through
+        // updatePower() - powerClientSetState forces that poll right away, so it is a ~1s wait in practice.
+        setRelayButtons(lastRelayState);
+        setTimeout(loadAutoOffCountdown, 4000);
+    }
+}
+
+const powerOnBtn = byId("powerOnBtn");
+const powerOffBtn = byId("powerOffBtn");
+
+if (powerOnBtn) powerOnBtn.addEventListener("click", () => sendRelayState("On"));
+if (powerOffBtn) powerOffBtn.addEventListener("click", () => sendRelayState("Off"));
 
 const timerGlobalToggleBtn = byId("timerGlobalToggleBtn");
 
@@ -7577,6 +7581,83 @@ async function loadAutoOffConfig()
 }
 
 loadAutoOffConfig();
+
+// Countdown to the auto power-off on the Plug Control card. The server works the moment out (see
+// functions/api/auto-off-countdown.js); here it is only ticked down every second and re-fetched every 30 s.
+let autoOffCountdown = null;
+
+async function loadAutoOffCountdown()
+{
+    try
+    {
+        const res = await fetch("/api/auto-off-countdown");
+
+        if (!res.ok)
+            return;
+
+        const data = await res.json();
+        data.skewMs = Date.parse(data.serverNow) - Date.now();   // server clock vs this browser's clock
+        autoOffCountdown = data;
+        renderAutoOffCountdown();
+    }
+    catch (err)
+    {
+        console.log("auto-off-countdown fetch failed", err);
+    }
+}
+
+function renderAutoOffCountdown()
+{
+    const valueEl = byId("powerCountdown");
+    const noteEl = byId("powerCountdownNote");
+
+    if (!valueEl || !noteEl)
+        return;
+
+    const c = autoOffCountdown;
+    let value = "--";
+    let note = "";
+
+    if (c && c.status === "disabled")
+        note = "Auto power-off is switched off (set it under Timers)";
+    else if (c && c.status === "relay_off")
+        note = "Plug is off";
+    else if (c && c.status === "printer_busy")
+        note = "Waits until the printer is idle";
+    else if (c && c.status === "counting")
+    {
+        const left = Math.round((Date.parse(c.offAt) - (Date.now() + c.skewMs)) / 1000);
+
+        if (left <= 0)
+        {
+            value = "now";
+            note = "Power is cut at the next check (every 2 min)";
+        }
+        else
+        {
+            const h = Math.floor(left / 3600);
+            const m = Math.floor((left % 3600) / 60);
+            const s = left % 60;
+            const mm = String(m).padStart(2, "0");
+            const ss = String(s).padStart(2, "0");
+            value = h > 0 ? `${h}:${mm}:${ss}` : `${m}:${ss}`;
+            note = `after ${c.idleMinutes >= 60 && c.idleMinutes % 60 === 0 ? c.idleMinutes / 60 + " h" : c.idleMinutes + " min"} idle`;
+        }
+    }
+
+    valueEl.textContent = value;
+    noteEl.textContent = note;
+}
+
+setInterval(renderAutoOffCountdown, 1000);
+setInterval(() =>
+{
+    const tab = byId("tab-power");
+
+    if (!document.hidden && tab && !tab.hidden)
+        loadAutoOffCountdown();
+}, 30000);
+loadAutoOffCountdown();
 
 const autoOffSaveBtn = byId("autoOffSaveBtn");
 

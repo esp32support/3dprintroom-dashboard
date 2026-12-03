@@ -1492,7 +1492,74 @@ dd{
 /* ===== Power tab ===== */
 
 .powerGrid{
-    grid-template-columns:1fr 1.6fr;
+    grid-template-columns:1fr 1.4fr 1fr;
+}
+
+.powerSwitch{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:10px;
+    margin-bottom:18px;
+}
+
+.powerSwitchBtn{
+    padding:16px 4px;
+    border-radius:6px;
+    border:1px solid #2f363d;
+    background:#14181b;
+    color:var(--muted);
+    font-size:22px;
+    font-weight:900;
+    cursor:pointer;
+}
+
+.powerSwitchBtn:disabled{
+    opacity:.5;
+    cursor:default;
+}
+
+.powerSwitchOn.active{
+    background:var(--green);
+    border-color:var(--green);
+    color:#0b0f10;
+}
+
+.powerSwitchOff.active{
+    background:var(--red);
+    border-color:var(--red);
+    color:#0b0f10;
+}
+
+.powerCountdown{
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap:6px;
+    padding:12px 4px;
+    background:#14181b;
+    border:1px solid #2f363d;
+    border-radius:6px;
+}
+
+.powerCountdownLabel{
+    color:var(--muted);
+    font-size:12px;
+    font-weight:800;
+    text-transform:uppercase;
+    letter-spacing:.04em;
+}
+
+.powerCountdown strong{
+    font-size:34px;
+    line-height:1;
+    font-weight:900;
+    font-variant-numeric:tabular-nums;
+}
+
+.powerCountdown small{
+    color:var(--muted);
+    font-size:12px;
+    text-align:center;
 }
 
 .powerGrid .powerMetrics{
