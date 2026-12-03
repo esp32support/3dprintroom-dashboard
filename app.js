@@ -7641,7 +7641,6 @@ function renderAutoOffCountdown()
             const mm = String(m).padStart(2, "0");
             const ss = String(s).padStart(2, "0");
             value = h > 0 ? `${h}:${mm}:${ss}` : `${m}:${ss}`;
-            note = `after ${c.idleMinutes >= 60 && c.idleMinutes % 60 === 0 ? c.idleMinutes / 60 + " h" : c.idleMinutes + " min"} idle`;
         }
     }
 
