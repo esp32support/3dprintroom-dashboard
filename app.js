@@ -7242,7 +7242,7 @@ if (cydUpdateNowBtn)
 {
     cydUpdateNowBtn.addEventListener("click", async () =>
     {
-        if (!window.confirm(`Update the display to version ${cydAnnouncedVersion}? It will briefly go dark while it flashes and restarts.`))
+        if (!window.confirm(`Update the printer reader to version ${cydAnnouncedVersion}? It restarts when the flash is done and is offline for a minute or two.`))
             return;
 
         const resultEl = byId("cydUpdateResult");
