@@ -5825,6 +5825,9 @@ async function processFilamentDeductions(items)
             const filament = assignedFilament
                 || filamentLibrary.filaments
                     .filter(f => f.material.toUpperCase() === material)
+                    // A sealed spare (Stock) is never a fuzzy-match target: only a slot
+                    // assignment (which clears the Stock flag) may start drawing it down.
+                    .filter(f => !filamentIsStock(f))
                     .map(f => ({ f, dist: colorDistance(hex, (f.colorHex || "").toUpperCase()) }))
                     .sort((a, b) => a.dist - b.dist)
                     .find(c => c.dist <= COLOR_MATCH_THRESHOLD)?.f;
