@@ -1397,7 +1397,10 @@ function renderPrintHistory(items)
         // as a bug ("why does this look wrong but the spool is right").
         const historyKey = `${item.name}__${item.start}`;
         const override = filamentLibrary.historyOverrides[historyKey];
-        const notFinished = item.outcome && item.outcome !== "FINISH" && !override;
+        // A RECOVERED row is built from Bambu Cloud's task list (see recoverOrphanedTasks) for a print the device
+        // history never saw: its real outcome is unknown, so it must not read as a failure.
+        const isRecovered = item.outcome === "RECOVERED";
+        const notFinished = item.outcome && item.outcome !== "FINISH" && !override && !isRecovered;
 
         const row = document.createElement("div");
         row.className = "historyItem historyItemClickable";
@@ -1416,6 +1419,14 @@ function renderPrintHistory(items)
             const badge = document.createElement("span");
             badge.className = "historyOutcomeBadge";
             badge.textContent = isPause ? "Paused" : "Cancelled/failed";
+            left.appendChild(badge);
+        }
+        else if (isRecovered)
+        {
+            const badge = document.createElement("span");
+            badge.className = "historyOutcomeBadge";
+            badge.style.color = "var(--muted)";
+            badge.textContent = "From Bambu Cloud";
             left.appendChild(badge);
         }
 
