@@ -3026,3 +3026,72 @@ dd{
         font-size:20px;
     }
 }
+
+/* Maintenance due status (Printer Info tab) and the page-wide banner */
+.maintDueRow{
+    display:flex;
+    flex-wrap:wrap;
+    gap:8px;
+    margin:0 0 12px;
+}
+
+.maintChip{
+    padding:4px 10px;
+    border:1px solid var(--line);
+    border-radius:999px;
+    font-size:12px;
+    font-weight:700;
+    color:var(--muted);
+}
+
+.maintChip-ok{
+    color:var(--green);
+    border-color:var(--green);
+}
+
+.maintChip-soon{
+    color:var(--yellow);
+    border-color:var(--yellow);
+}
+
+.maintChip-due{
+    color:var(--red);
+    border-color:var(--red);
+}
+
+.maintBanner{
+    display:block;
+    width:100%;
+    margin:0 0 12px;
+    padding:10px 14px;
+    border:1px solid var(--yellow);
+    border-radius:8px;
+    background:rgba(242,201,76,.12);
+    color:var(--yellow);
+    font-family:inherit;
+    font-size:14px;
+    font-weight:800;
+    text-align:left;
+    cursor:pointer;
+}
+
+.maintBanner[hidden]{
+    display:none;
+}
+
+.maintBanner-due{
+    border-color:var(--red);
+    background:rgba(255,77,94,.12);
+    color:var(--red);
+}
+
+.tabBtn.hasAlert::after{
+    content:"";
+    display:inline-block;
+    width:8px;
+    height:8px;
+    margin-left:8px;
+    border-radius:50%;
+    background:var(--red);
+    vertical-align:middle;
+}

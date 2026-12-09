@@ -7723,9 +7723,17 @@ if (autoOffSaveBtn)
 
 
 // ===== Maintenance log (Printer Info tab) =====
-// Rows live server-side (functions/api/maintenance.js). Export writes the same six columns as the owner's
-// "a1 servis" spreadsheet, so the exported file can replace it.
+// Rows live server-side (functions/api/maintenance.js). Export writes the six columns of the owner's service
+// spreadsheet, so the exported file can replace it.
 let maintEntries = [];
+let maintEditId = null;
+
+// Lubrication schedule: months between lubrications per axis. An axis counts as lubricated by any row that lists it
+// with "lubricated" ticked. Warning starts MAINT_WARN_DAYS before the due date.
+const MAINT_INTERVAL_MONTHS = { X: 1, Y: 1, Z: 3 };
+const MAINT_WARN_DAYS = 5;
+
+const maintCap = s => s.charAt(0).toUpperCase() + s.slice(1);
 
 function maintDateText(iso)
 {
@@ -7738,6 +7746,107 @@ function maintSorted()
     return [...maintEntries].sort((a, b) => a.date.localeCompare(b.date) || a.hours - b.hours);
 }
 
+// One status per axis: { axis, state: "none" | "ok" | "soon" | "due", dueText, days }.
+function maintDueStatus()
+{
+    const today = new Date();
+
+    today.setHours(0, 0, 0, 0);
+
+    return Object.entries(MAINT_INTERVAL_MONTHS).map(([axis, months]) =>
+    {
+        const last = maintEntries
+            .filter(e => e.axes.includes(axis) && e.work.includes("lubricated"))
+            .map(e => e.date)
+            .sort()
+            .pop();
+
+        if (!last)
+            return { axis, state: "none" };
+
+        const [y, m, d] = last.split("-").map(Number);
+        let due = new Date(y, m - 1 + months, d);
+
+        if (due.getDate() !== d)
+            due = new Date(y, m + months, 0);   // 31 Jan + 1 month -> last day of February
+
+        const days = Math.round((due - today) / 86400000);
+        const dueText = maintDateText(due.toLocaleDateString("sv-SE"));
+
+        return { axis, dueText, days, state: days <= 0 ? "due" : days <= MAINT_WARN_DAYS ? "soon" : "ok" };
+    });
+}
+
+function renderMaintenanceDue()
+{
+    const row = byId("maintDue");
+    const banner = byId("maintBanner");
+    const status = maintDueStatus();
+
+    if (row)
+    {
+        row.textContent = "";
+
+        for (const s of status)
+        {
+            const chip = document.createElement("span");
+            let text = `${s.axis}: no lubrication logged`;
+
+            if (s.state === "ok" || s.state === "soon")
+                text = `${s.axis}: lubricate by ${s.dueText} (in ${s.days} d)`;
+            else if (s.state === "due")
+                text = s.days === 0 ? `${s.axis}: lubricate today (${s.dueText})` : `${s.axis}: overdue ${-s.days} d (was due ${s.dueText})`;
+
+            chip.className = `maintChip maintChip-${s.state}`;
+            chip.textContent = text;
+            row.append(chip);
+        }
+    }
+
+    const due = status.filter(s => s.state === "due").map(s => s.axis);
+    const soon = status.filter(s => s.state === "soon").map(s => s.axis);
+    const alertState = due.length ? "due" : soon.length ? "soon" : "";
+
+    byId("tabBtn-printer")?.classList.toggle("hasAlert", !!alertState);
+
+    if (banner)
+    {
+        banner.hidden = !alertState;
+        banner.className = `maintBanner maintBanner-${alertState || "soon"}`;
+        banner.textContent = due.length
+            ? `Maintenance: lubricate axis ${due.join(", ")} now${soon.length ? ` (${soon.join(", ")} soon)` : ""} - open Printer Info`
+            : `Maintenance: axis ${soon.join(", ")} due within ${MAINT_WARN_DAYS} days - open Printer Info`;
+    }
+}
+
+function resetMaintForm()
+{
+    maintEditId = null;
+    byId("maintHours").value = "";
+    byId("maintDate").value = new Date().toLocaleDateString("sv-SE");   // yyyy-mm-dd, local day
+    byId("maintMaterial").value = "oil";
+    byId("maintCalibrated").value = "yes";
+    document.querySelectorAll(".maintAxis").forEach(el => { el.checked = false; });
+    document.querySelectorAll(".maintWork").forEach(el => { el.checked = true; });
+    byId("maintAddBtn").textContent = "Add";
+    byId("maintCancelBtn").hidden = true;
+}
+
+function startMaintEdit(e)
+{
+    maintEditId = e.id;
+    byId("maintHours").value = e.hours;
+    byId("maintDate").value = e.date;
+    byId("maintMaterial").value = e.material;
+    byId("maintCalibrated").value = e.calibrated;
+    document.querySelectorAll(".maintAxis").forEach(el => { el.checked = e.axes.includes(el.value); });
+    document.querySelectorAll(".maintWork").forEach(el => { el.checked = e.work.includes(el.value); });
+    byId("maintAddBtn").textContent = "Save changes";
+    byId("maintCancelBtn").hidden = false;
+    byId("maintResult").textContent = "Editing an entry.";
+    byId("maintHours").scrollIntoView({ block: "center" });
+}
+
 function renderMaintenance()
 {
     const list = byId("maintList");
@@ -7745,6 +7854,7 @@ function renderMaintenance()
     if (!list)
         return;
 
+    renderMaintenanceDue();
     list.textContent = "";
 
     if (!maintEntries.length)
@@ -7760,19 +7870,30 @@ function renderMaintenance()
         const title = document.createElement("strong");
         const detail = document.createElement("small");
         const side = document.createElement("span");
+        const edit = document.createElement("button");
         const del = document.createElement("button");
 
         item.className = "historyItem";
-        title.textContent = `${e.hours} h - axis ${e.axes} - ${e.material === "mast" ? "grease" : "oil"}`;
-        detail.textContent = `${e.work || "-"} - calibrated: ${e.calibrated === "DA" ? "yes" : "no"} - ${maintDateText(e.date)}`;
-        del.type = "button";
-        del.className = "infoBtn";
-        del.style.marginTop = "0";
-        del.textContent = "Delete";
-        del.addEventListener("click", () => maintRequest("DELETE", `/api/maintenance?id=${encodeURIComponent(e.id)}`, null));
+        title.textContent = `${e.hours} h - axis ${e.axes.join(", ")} - ${maintCap(e.material)}`;
+        detail.textContent = `${e.work.map(maintCap).join(", ") || "-"} - calibrated: ${e.calibrated} - ${maintDateText(e.date)}`;
+
+        for (const [btn, label] of [[edit, "Edit"], [del, "Delete"]])
+        {
+            btn.type = "button";
+            btn.className = "infoBtn";
+            btn.style.marginTop = "0";
+            btn.textContent = label;
+        }
+
+        edit.addEventListener("click", () => startMaintEdit(e));
+        del.addEventListener("click", async () =>
+        {
+            if (confirm(`Delete the ${maintDateText(e.date)} entry (${e.hours} h)?`))
+                await maintRequest("DELETE", `/api/maintenance?id=${encodeURIComponent(e.id)}`);
+        });
 
         text.append(title, detail);
-        side.append(del);
+        side.append(edit, " ", del);
         item.append(text, side);
         list.append(item);
     }
@@ -7811,7 +7932,13 @@ const maintAddBtn = byId("maintAddBtn");
 
 if (maintAddBtn)
 {
-    byId("maintDate").value = new Date().toLocaleDateString("sv-SE");   // yyyy-mm-dd, local day
+    resetMaintForm();
+
+    byId("maintCancelBtn").addEventListener("click", () =>
+    {
+        resetMaintForm();
+        byId("maintResult").textContent = "";
+    });
 
     maintAddBtn.addEventListener("click", async () =>
     {
@@ -7827,23 +7954,39 @@ if (maintAddBtn)
             return;
         }
 
-        const ok = await maintRequest("POST", "/api/maintenance", {
-            hours: Number(hours),
-            axes: checked("maintAxis"),
-            work: checked("maintWork"),
-            material: byId("maintMaterial").value,
-            calibrated: byId("maintCalibrated").value,
-            date: byId("maintDate").value,
-        });
+        const editing = maintEditId !== null;
+        const ok = await maintRequest(
+            editing ? "PUT" : "POST",
+            editing ? `/api/maintenance?id=${encodeURIComponent(maintEditId)}` : "/api/maintenance",
+            {
+                hours: Number(hours),
+                axes: checked("maintAxis"),
+                work: checked("maintWork"),
+                material: byId("maintMaterial").value,
+                calibrated: byId("maintCalibrated").value,
+                date: byId("maintDate").value,
+            });
 
         if (ok)
         {
-            byId("maintHours").value = "";
-            document.querySelectorAll(".maintAxis").forEach(el => { el.checked = false; });
-            resultEl.textContent = "Added.";
+            resetMaintForm();
+            resultEl.textContent = editing ? "Saved." : "Added.";
         }
     });
 }
+
+const maintBanner = byId("maintBanner");
+
+if (maintBanner)
+{
+    maintBanner.addEventListener("click", () =>
+    {
+        byId("tabBtn-printer").click();
+        byId("maintenancePanel").scrollIntoView({ block: "start" });
+    });
+}
+
+setInterval(renderMaintenanceDue, 3600000);   // a dashboard left open for days still turns due on time
 
 // --- xlsx export: hand-built minimal workbook in a store-only zip, no library ---
 const crc32Table = (() =>
@@ -7929,8 +8072,8 @@ function buildMaintenanceXlsx()
 {
     const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     const rows = [
-        ["RADNIH SATI", "OS", "RADOVI", "MATERIJAL", "KALIBRACIJA", "DATUM"],
-        ...maintSorted().map(e => [`${e.hours}h`, e.axes, e.work, e.material, e.calibrated, maintDateText(e.date)]),
+        ["WORKING HOURS", "AXIS", "WORK", "MATERIAL", "CALIBRATION", "DATE"],
+        ...maintSorted().map(e => [`${e.hours}h`, e.axes.join(", "), e.work.map(maintCap).join(", "), maintCap(e.material), maintCap(e.calibrated), maintDateText(e.date)]),
     ];
     const sheetRows = rows.map((r, ri) => `<row r="${ri + 1}">` + r.map((v, ci) =>
         `<c r="${"ABCDEF"[ci]}${ri + 1}" t="inlineStr"><is><t>${esc(v)}</t></is></c>`).join("") + "</row>").join("");

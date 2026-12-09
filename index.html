@@ -56,6 +56,8 @@
             </div>
         </header>
 
+        <button type="button" class="maintBanner" id="maintBanner" hidden></button>
+
         <nav class="tabNav" role="tablist">
             <button type="button" class="tabBtn active" id="tabBtn-room" role="tab" aria-selected="true" aria-controls="tab-room">Room</button>
             <button type="button" class="tabBtn" id="tabBtn-printer" role="tab" aria-selected="false" aria-controls="tab-printer">Printer Info</button>
@@ -531,6 +533,7 @@
                     <button type="button" class="infoBtn" id="maintExportBtn">Export xlsx</button>
                 </div>
 
+                <div class="maintDueRow" id="maintDue"></div>
                 <p class="compact">Printer total print time: <strong id="printerTotalHours">--</strong></p>
                 <div class="timerFieldRow">
                     <label>Working hours
@@ -546,23 +549,24 @@
                     <label><input type="checkbox" class="maintAxis" value="Y"> Y</label>
                     <label><input type="checkbox" class="maintAxis" value="Z"> Z</label>
                     <span>Work</span>
-                    <label><input type="checkbox" class="maintWork" value="ocisceno" checked> Cleaned</label>
-                    <label><input type="checkbox" class="maintWork" value="podmazano" checked> Lubricated</label>
+                    <label><input type="checkbox" class="maintWork" value="cleaned" checked> Cleaned</label>
+                    <label><input type="checkbox" class="maintWork" value="lubricated" checked> Lubricated</label>
                 </div>
                 <div class="timerFieldRow">
                     <label>Material
                         <select id="maintMaterial" class="timerInput">
-                            <option value="ulje">Oil</option>
-                            <option value="mast">Grease</option>
+                            <option value="oil">Oil</option>
+                            <option value="grease">Grease</option>
                         </select>
                     </label>
                     <label>Calibrated
                         <select id="maintCalibrated" class="timerInput">
-                            <option value="DA">Yes</option>
-                            <option value="NE">No</option>
+                            <option value="yes">Yes</option>
+                            <option value="no">No</option>
                         </select>
                     </label>
                     <button type="button" class="infoBtn" id="maintAddBtn">Add</button>
+                    <button type="button" class="infoBtn" id="maintCancelBtn" hidden>Cancel</button>
                 </div>
                 <p class="watchdogReason" id="maintResult"></p>
 
