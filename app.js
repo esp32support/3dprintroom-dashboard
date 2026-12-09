@@ -7721,3 +7721,275 @@ if (autoOffSaveBtn)
     });
 }
 
+
+// ===== Maintenance log (Printer Info tab) =====
+// Rows live server-side (functions/api/maintenance.js). Export writes the same six columns as the owner's
+// "a1 servis" spreadsheet, so the exported file can replace it.
+let maintEntries = [];
+
+function maintDateText(iso)
+{
+    const [y, m, d] = iso.split("-");
+    return `${d}.${m}.${y}.`;
+}
+
+function maintSorted()
+{
+    return [...maintEntries].sort((a, b) => a.date.localeCompare(b.date) || a.hours - b.hours);
+}
+
+function renderMaintenance()
+{
+    const list = byId("maintList");
+
+    if (!list)
+        return;
+
+    list.textContent = "";
+
+    if (!maintEntries.length)
+    {
+        list.innerHTML = '<div class="historyItem">No entries yet</div>';
+        return;
+    }
+
+    for (const e of maintSorted().reverse())
+    {
+        const item = document.createElement("div");
+        const text = document.createElement("div");
+        const title = document.createElement("strong");
+        const detail = document.createElement("small");
+        const side = document.createElement("span");
+        const del = document.createElement("button");
+
+        item.className = "historyItem";
+        title.textContent = `${e.hours} h - axis ${e.axes} - ${e.material === "mast" ? "grease" : "oil"}`;
+        detail.textContent = `${e.work || "-"} - calibrated: ${e.calibrated === "DA" ? "yes" : "no"} - ${maintDateText(e.date)}`;
+        del.type = "button";
+        del.className = "infoBtn";
+        del.style.marginTop = "0";
+        del.textContent = "Delete";
+        del.addEventListener("click", () => maintRequest("DELETE", `/api/maintenance?id=${encodeURIComponent(e.id)}`, null));
+
+        text.append(title, detail);
+        side.append(del);
+        item.append(text, side);
+        list.append(item);
+    }
+}
+
+async function maintRequest(method, url, body)
+{
+    const resultEl = byId("maintResult");
+
+    try
+    {
+        const res = await fetch(url, {
+            method,
+            headers: body ? { "content-type": "application/json" } : undefined,
+            body: body ? JSON.stringify(body) : undefined,
+        });
+        const data = await res.json().catch(() => ({}));
+
+        if (!res.ok)
+            throw new Error(data.error || res.statusText);
+
+        maintEntries = data.entries;
+        renderMaintenance();
+        return true;
+    }
+    catch (err)
+    {
+        if (resultEl)
+            resultEl.textContent = `Error: ${err.message}`;
+
+        return false;
+    }
+}
+
+const maintAddBtn = byId("maintAddBtn");
+
+if (maintAddBtn)
+{
+    byId("maintDate").value = new Date().toLocaleDateString("sv-SE");   // yyyy-mm-dd, local day
+
+    maintAddBtn.addEventListener("click", async () =>
+    {
+        const resultEl = byId("maintResult");
+        const checked = cls => [...document.querySelectorAll(`.${cls}:checked`)].map(el => el.value);
+        const hours = byId("maintHours").value;
+
+        resultEl.textContent = "";
+
+        if (hours === "")
+        {
+            resultEl.textContent = "Enter the working hours.";
+            return;
+        }
+
+        const ok = await maintRequest("POST", "/api/maintenance", {
+            hours: Number(hours),
+            axes: checked("maintAxis"),
+            work: checked("maintWork"),
+            material: byId("maintMaterial").value,
+            calibrated: byId("maintCalibrated").value,
+            date: byId("maintDate").value,
+        });
+
+        if (ok)
+        {
+            byId("maintHours").value = "";
+            document.querySelectorAll(".maintAxis").forEach(el => { el.checked = false; });
+            resultEl.textContent = "Added.";
+        }
+    });
+}
+
+// --- xlsx export: hand-built minimal workbook in a store-only zip, no library ---
+const crc32Table = (() =>
+{
+    const t = new Uint32Array(256);
+
+    for (let n = 0; n < 256; n++)
+    {
+        let c = n;
+
+        for (let k = 0; k < 8; k++)
+            c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+
+        t[n] = c >>> 0;
+    }
+
+    return t;
+})();
+
+function crc32(bytes)
+{
+    let c = 0xFFFFFFFF;
+
+    for (const b of bytes)
+        c = crc32Table[(c ^ b) & 0xFF] ^ (c >>> 8);
+
+    return (c ^ 0xFFFFFFFF) >>> 0;
+}
+
+function zipStore(files)
+{
+    const enc = new TextEncoder();
+    const parts = [];
+    const central = [];
+    let offset = 0;
+
+    for (const f of files)
+    {
+        const name = enc.encode(f.name);
+        const data = enc.encode(f.text);
+        const crc = crc32(data);
+        const local = new DataView(new ArrayBuffer(30));
+        const cen = new DataView(new ArrayBuffer(46));
+
+        local.setUint32(0, 0x04034b50, true);
+        local.setUint16(4, 20, true);
+        local.setUint16(6, 0x0800, true);          // UTF-8 names
+        local.setUint16(12, 0x21, true);           // dos date 1980-01-01 (time 0)
+        local.setUint32(14, crc, true);
+        local.setUint32(18, data.length, true);
+        local.setUint32(22, data.length, true);
+        local.setUint16(26, name.length, true);
+
+        cen.setUint32(0, 0x02014b50, true);
+        cen.setUint16(4, 20, true);
+        cen.setUint16(6, 20, true);
+        cen.setUint16(8, 0x0800, true);
+        cen.setUint16(14, 0x21, true);
+        cen.setUint32(16, crc, true);
+        cen.setUint32(20, data.length, true);
+        cen.setUint32(24, data.length, true);
+        cen.setUint16(28, name.length, true);
+        cen.setUint32(42, offset, true);
+
+        parts.push(new Uint8Array(local.buffer), name, data);
+        central.push(new Uint8Array(cen.buffer), name);
+        offset += 30 + name.length + data.length;
+    }
+
+    const end = new DataView(new ArrayBuffer(22));
+
+    end.setUint32(0, 0x06054b50, true);
+    end.setUint16(8, files.length, true);
+    end.setUint16(10, files.length, true);
+    end.setUint32(12, central.reduce((s, p) => s + p.length, 0), true);
+    end.setUint32(16, offset, true);
+
+    return new Blob([...parts, ...central, new Uint8Array(end.buffer)],
+        { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+
+function buildMaintenanceXlsx()
+{
+    const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const rows = [
+        ["RADNIH SATI", "OS", "RADOVI", "MATERIJAL", "KALIBRACIJA", "DATUM"],
+        ...maintSorted().map(e => [`${e.hours}h`, e.axes, e.work, e.material, e.calibrated, maintDateText(e.date)]),
+    ];
+    const sheetRows = rows.map((r, ri) => `<row r="${ri + 1}">` + r.map((v, ci) =>
+        `<c r="${"ABCDEF"[ci]}${ri + 1}" t="inlineStr"><is><t>${esc(v)}</t></is></c>`).join("") + "</row>").join("");
+    const ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
+    const rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+
+    return zipStore([
+        { name: "[Content_Types].xml", text: `${head}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>` },
+        { name: "_rels/.rels", text: `${head}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
+        { name: "xl/workbook.xml", text: `${head}<workbook ${ns} xmlns:r="${rel}"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>` },
+        { name: "xl/_rels/workbook.xml.rels", text: `${head}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>` },
+        { name: "xl/worksheets/sheet1.xml", text: `${head}<worksheet ${ns}><cols><col min="1" max="1" width="15.7" customWidth="1"/><col min="3" max="3" width="22.4" customWidth="1"/><col min="5" max="5" width="14.2" customWidth="1"/></cols><sheetData>${sheetRows}</sheetData></worksheet>` },
+    ]);
+}
+
+const maintExportBtn = byId("maintExportBtn");
+
+if (maintExportBtn)
+{
+    maintExportBtn.addEventListener("click", async () =>
+    {
+        const resultEl = byId("maintResult");
+        const blob = buildMaintenanceXlsx();
+
+        // Chromium: a save dialog opened on the Desktop, so the owner can pick a1_servis.xlsx and confirm the overwrite.
+        // Browsers without it (or with it switched off) fall back to a normal download.
+        if (window.showSaveFilePicker)
+        {
+            try
+            {
+                const handle = await window.showSaveFilePicker({
+                    suggestedName: "a1_servis.xlsx",
+                    id: "maintenance-xlsx",
+                    startIn: "desktop",
+                    types: [{ description: "Excel workbook", accept: { "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [".xlsx"] } }],
+                });
+                const writable = await handle.createWritable();
+
+                await writable.write(blob);
+                await writable.close();
+                resultEl.textContent = `Saved ${handle.name}.`;
+                return;
+            }
+            catch (err)
+            {
+                if (err.name === "AbortError")
+                    return;
+            }
+        }
+
+        const a = document.createElement("a");
+
+        a.href = URL.createObjectURL(blob);
+        a.download = "a1_servis.xlsx";
+        a.click();
+        URL.revokeObjectURL(a.href);
+        resultEl.textContent = "Downloaded a1_servis.xlsx - replace the Desktop copy with it.";
+    });
+}
+
+maintRequest("GET", "/api/maintenance");

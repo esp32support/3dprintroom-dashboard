@@ -465,10 +465,6 @@
                                 <span id="printerFilamentUsed">--</span>
                             </dd>
                         </div>
-                        <div class="spanFull">
-                            <dt>Printer total print time</dt>
-                            <dd id="printerTotalHours">--</dd>
-                        </div>
                     </dl>
                 </article>
 
@@ -527,6 +523,50 @@
 
                 </div>
 
+            </section>
+
+            <section class="panel toolsPanel" id="maintenancePanel">
+                <div class="panelHeader">
+                    <span>Maintenance</span>
+                    <button type="button" class="infoBtn" id="maintExportBtn">Export xlsx</button>
+                </div>
+
+                <p class="compact">Printer total print time: <strong id="printerTotalHours">--</strong></p>
+                <div class="timerFieldRow">
+                    <label>Working hours
+                        <input type="number" id="maintHours" class="timerInput" min="0" step="1" style="width:80px">
+                    </label>
+                    <label>Date
+                        <input type="date" id="maintDate" class="timerInput">
+                    </label>
+                </div>
+                <div class="timerFieldRow">
+                    <span>Axis</span>
+                    <label><input type="checkbox" class="maintAxis" value="X"> X</label>
+                    <label><input type="checkbox" class="maintAxis" value="Y"> Y</label>
+                    <label><input type="checkbox" class="maintAxis" value="Z"> Z</label>
+                    <span>Work</span>
+                    <label><input type="checkbox" class="maintWork" value="ocisceno" checked> Cleaned</label>
+                    <label><input type="checkbox" class="maintWork" value="podmazano" checked> Lubricated</label>
+                </div>
+                <div class="timerFieldRow">
+                    <label>Material
+                        <select id="maintMaterial" class="timerInput">
+                            <option value="ulje">Oil</option>
+                            <option value="mast">Grease</option>
+                        </select>
+                    </label>
+                    <label>Calibrated
+                        <select id="maintCalibrated" class="timerInput">
+                            <option value="DA">Yes</option>
+                            <option value="NE">No</option>
+                        </select>
+                    </label>
+                    <button type="button" class="infoBtn" id="maintAddBtn">Add</button>
+                </div>
+                <p class="watchdogReason" id="maintResult"></p>
+
+                <div class="historyList" id="maintList"></div>
             </section>
 
             <section class="panel toolsPanel printerDevicePanel">

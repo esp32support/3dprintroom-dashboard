@@ -66,5 +66,20 @@ export async function onRequestPost(context) {
         return jsonResponse({ error: `MQTT publish failed: ${err.message}` }, 502);
     }
 
+    // Restart the auto-off window the moment the plug is switched on. cron-worker only notices relay changes every
+    // 2 minutes, so a plug cut by auto-off and switched back on within that gap kept the OLD relayOnSince and was
+    // cut again at the next check. Mirrors auto-off-state.js: relayOnSince is null while off, set once on ON.
+    if (env.FILAMENT_KV) {
+        try {
+            const raw = await env.FILAMENT_KV.get("power-auto-off-state");
+            const wasOn = !!(raw && JSON.parse(raw).relayOnSince);
+            const turnedOn = state === "On" || (state === "Toggle" && !wasOn);
+
+            await env.FILAMENT_KV.put("power-auto-off-state", JSON.stringify({ relayOnSince: turnedOn ? new Date().toISOString() : null }));
+        } catch (err) {
+            console.log(`trigger-power: auto-off state update failed: ${err.message}`);
+        }
+    }
+
     return jsonResponse({ ok: true, message: `Power ${state} command published.` });
 }
