@@ -215,6 +215,28 @@ export async function onRequestPost(context) {
         return jsonResponse({ error: "body must have filaments[], processedPrints[], historyOverrides{}" }, 400);
     }
 
+    // A browser holding a stale copy would otherwise wipe gcode corrections the
+    // server wrote after it loaded (lost "Verified from gcode" badges). Re-add
+    // only keys that are MISSING from the incoming save - an existing key may be
+    // a deliberate manual fix (onFixHistoryFilament drops `source`).
+    // shortcut: restores overrides only, not spool weights or deductions a stale
+    // save replayed; upgrade to a version check if that still corrupts weights.
+    let restoredGcodeOverrides = 0;
+
+    try {
+        const storedRaw = await env.FILAMENT_KV.get(KV_KEY);
+        const stored = storedRaw ? JSON.parse(storedRaw) : null;
+
+        for (const [key, ov] of Object.entries((stored && stored.historyOverrides) || {})) {
+            if (ov && ov.source === "gcode" && !(key in body.historyOverrides)) {
+                body.historyOverrides[key] = ov;
+                restoredGcodeOverrides++;
+            }
+        }
+    } catch {
+        // best-effort: never block a save because the previous blob could not be read
+    }
+
     const strippedDuplicates = stripDuplicateDeductions(body);
 
     await env.FILAMENT_KV.put(KV_KEY, JSON.stringify(body));
@@ -259,5 +281,5 @@ export async function onRequestPost(context) {
         relayed = false;
     }
 
-    return jsonResponse({ ok: true, relayed, strippedDuplicates: strippedDuplicates.length });
+    return jsonResponse({ ok: true, relayed, strippedDuplicates: strippedDuplicates.length, restoredGcodeOverrides });
 }
