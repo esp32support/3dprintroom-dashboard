@@ -20,6 +20,13 @@ workers_dev = false
 [triggers]
 crons = ["*/2 * * * *"]
 
+# Persisted console.log output, so a print that missed its gcode correction can
+# be diagnosed afterwards (dashboard: Workers - printroom-cron - Logs) instead of
+# only through a live `wrangler tail`. ~6 lines per 2-minute run, far inside the
+# free-tier daily log allowance.
+[observability]
+enabled = true
+
 # No KV binding needed - this Worker only talks to the dashboard's own
 # public /api/* endpoints (X-Sync-Secret auth) and the HiveMQ broker over
 # WSS, exactly like the Python scripts it replaces. That means it can be
