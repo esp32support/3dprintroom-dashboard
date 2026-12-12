@@ -142,5 +142,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-    if os.path.exists("scripts/oneoff.py"):  # TEMPORARY - remove together with scripts/oneoff.py
-        exec(open("scripts/oneoff.py").read())
