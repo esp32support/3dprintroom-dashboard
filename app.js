@@ -1351,6 +1351,87 @@ function shrinkMultiObjectName(name)
     return `${base} (multiple copies)`;
 }
 
+// Progress % of a stopped print: the printer's own percentage, else the (rougher) layer share.
+function partialPct(partial)
+{
+    const pct = partial.pct || (partial.layer && partial.totalLayers ? Math.round(partial.layer / partial.totalLayers * 100) : 0);
+    return Math.min(100, pct);
+}
+
+// Grams to charge for a stopped print: the gcode per-colour numbers when the LAN agent produced them, otherwise
+// the slicer's grams per colour x the printer's progress %.
+function partialDeductionPlan(partial, usage)
+{
+    if (partial.perColour && partial.perColour.length > 0)
+        return partial.perColour.map(c => ({ material: c.material, colorHex: (c.color || "").replace("#", "").slice(0, 6).toUpperCase(), weight: c.grams }));
+
+    const pct = partialPct(partial);
+
+    return usage
+        .map(e => ({ material: e.type, colorHex: (e.color || "").slice(0, 6).toUpperCase(), weight: (parseFloat(e.amount) || 0) * pct / 100 }))
+        .filter(d => d.weight > 0);
+}
+
+// Same spool choice as processFilamentDeductions (closest colour within the material, never a sealed Stock spool,
+// least-remaining active spool first), so the confirm dialog shows exactly what would be charged.
+function findDeductionTarget(d)
+{
+    const filament = filamentLibrary.filaments
+        .filter(f => f.material.toUpperCase() === (d.material || "").toUpperCase())
+        .filter(f => !filamentIsStock(f))
+        .map(f => ({ f, dist: colorDistance(d.colorHex, (f.colorHex || "").toUpperCase()) }))
+        .sort((a, b) => a.dist - b.dist)
+        .find(c => c.dist <= COLOR_MATCH_THRESHOLD)?.f;
+
+    const spool = filament && (filament.spools || []).filter(s => s.remaining > 0 && !s.removedAt).sort((a, b) => a.remaining - b.remaining)[0];
+
+    return filament && spool ? { filament, spool } : null;
+}
+
+// Nothing is taken from a spool until this is confirmed. It writes an override, which the existing deduction
+// loop settles once per print and colour (a second click or a stale tab cannot charge it twice).
+async function onDeductPartial(item, plan)
+{
+    const lines = [];
+    let unmatched = false;
+
+    plan.forEach(d =>
+    {
+        const target = findDeductionTarget(d);
+
+        if (!target)
+        {
+            unmatched = true;
+            lines.push(`${d.weight.toFixed(1)} g ${d.material}: NO MATCHING SPOOL`);
+            return;
+        }
+
+        const left = Math.max(0, target.spool.remaining - d.weight);
+        lines.push(`${d.weight.toFixed(1)} g ${d.material} from ${target.filament.brand || ""} ${target.filament.color}: ${target.spool.remaining.toFixed(0)} g -> ${left.toFixed(0)} g`.replace("  ", " "));
+    });
+
+    if (unmatched)
+    {
+        window.alert("Cannot deduct - no matching spool for a colour:\n\n" + lines.join("\n"));
+        return;
+    }
+
+    if (!window.confirm(`Deduct the estimated waste of "${shrinkMultiObjectName(item.name)}" from the spools?\n\n${lines.join("\n")}\n\nThis is an estimate, not a measurement.`))
+        return;
+
+    const key = `${item.name}__${item.start}`;
+    const rounded = plan.map(d => ({ material: d.material, colorHex: d.colorHex, weight: Math.round(d.weight * 100) / 100 }));
+
+    await withFreshLibrary(lib =>
+    {
+        lib.historyOverrides[key] = rounded.length === 1
+            ? { ...rounded[0], partial: true }
+            : { details: rounded, partial: true };
+    });
+
+    renderPrintHistory(lastHistoryItems);
+}
+
 // How far stopped prints got (written by the cron worker, see functions/api/print-partial.js). Fetched at most once a minute.
 let printPartials = {};
 let printPartialsFetchedAt = 0;
@@ -1425,7 +1506,7 @@ function renderPrintHistory(items)
         // A RECOVERED row is built from Bambu Cloud's task list (see recoverOrphanedTasks) for a print the device
         // history never saw: its real outcome is unknown, so it must not read as a failure.
         const isRecovered = item.outcome === "RECOVERED";
-        const notFinished = item.outcome && item.outcome !== "FINISH" && !override && !isRecovered;
+        const notFinished = item.outcome && item.outcome !== "FINISH" && (!override || override.partial) && !isRecovered;
 
         const row = document.createElement("div");
         row.className = "historyItem historyItemClickable";
@@ -1547,16 +1628,23 @@ function renderPrintHistory(items)
         // Quick estimate = slicer grams x the printer's own progress % (layer share only as a fallback, it runs ahead).
         // Per-colour grams come later from the LAN gcode agent (scripts/partial_gcode_agent.py) and win when present.
         const partial = notFinished ? printPartials[historyKey] : null;
-        const fullGrams = resolvedUsage.reduce((t, e) => t + (parseFloat(e.amount) || 0), 0);
 
-        if (partial)
+        if (override && override.partial)
         {
-            const pct = partial.pct || (partial.layer && partial.totalLayers ? Math.round(partial.layer / partial.totalLayers * 100) : 0);
-            const quick = fullGrams > 0 && pct > 0 ? fullGrams * Math.min(100, pct) / 100 : 0;
+            const done = document.createElement("p");
+            done.className = "gcodeVerified";
+            done.textContent = "Estimated waste deducted from the spools (confirmed by you)";
+            detail.appendChild(done);
+        }
+        else if (partial)
+        {
+            const fullGrams = resolvedUsage.reduce((t, e) => t + (parseFloat(e.amount) || 0), 0);
+            const pct = partialPct(partial);
+            const quick = fullGrams > 0 && pct > 0 ? fullGrams * pct / 100 : 0;
             const parts = [];
 
             if (pct > 0)
-                parts.push(`stopped at ${Math.min(100, pct)}%${partial.layer && partial.totalLayers ? ` (layer ${partial.layer}/${partial.totalLayers})` : ""}`);
+                parts.push(`stopped at ${pct}%${partial.layer && partial.totalLayers ? ` (layer ${partial.layer}/${partial.totalLayers})` : ""}`);
 
             if (partial.perColour && partial.perColour.length > 0)
             {
@@ -1575,6 +1663,18 @@ function renderPrintHistory(items)
                 wasted.className = "gcodeVerified";
                 wasted.textContent = parts.join(" - ");
                 detail.appendChild(wasted);
+
+                const plan = partialDeductionPlan(partial, resolvedUsage);
+
+                if (plan.length > 0)
+                {
+                    const dedBtn = document.createElement("button");
+                    dedBtn.type = "button";
+                    dedBtn.className = "infoBtn";
+                    dedBtn.textContent = "Deduct estimated waste...";
+                    dedBtn.addEventListener("click", e => { e.stopPropagation(); onDeductPartial(item, plan); });
+                    detail.appendChild(dedBtn);
+                }
             }
         }
 
