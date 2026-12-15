@@ -1351,9 +1351,34 @@ function shrinkMultiObjectName(name)
     return `${base} (multiple copies)`;
 }
 
+// How far stopped prints got (written by the cron worker, see functions/api/print-partial.js). Fetched at most once a minute.
+let printPartials = {};
+let printPartialsFetchedAt = 0;
+
+function refreshPrintPartials()
+{
+    if (Date.now() - printPartialsFetchedAt < 60000)
+        return;
+
+    printPartialsFetchedAt = Date.now();
+
+    fetch("/api/print-partial", { cache: "no-store" })
+        .then(r => r.ok ? r.json() : null)
+        .then(data =>
+        {
+            if (data && data.partials && JSON.stringify(data.partials) !== JSON.stringify(printPartials))
+            {
+                printPartials = data.partials;
+                renderPrintHistory(lastHistoryItems);
+            }
+        })
+        .catch(() => {});
+}
+
 function renderPrintHistory(items)
 {
     lastHistoryItems = items || [];
+    refreshPrintPartials();
 
     const list = byId("printHistoryList");
 
@@ -1516,6 +1541,20 @@ function renderPrintHistory(items)
                 ? "No filament usage recorded for this print - the A1's AMS-lite doesn't report enough data to measure it."
                 : "No filament usage recorded - Bambu's Task API has no per-color breakdown for this print. Use \"Fix filament\" below to correct it manually.";
             detail.appendChild(none);
+        }
+
+        // Stopped/failed print: show an ESTIMATE of the filament that was already used (display only, never deducted).
+        // shortcut: grams x layer share is only a rough figure and not split per colour, upgrade = per-colour gcode parse.
+        const partial = notFinished ? printPartials[historyKey] : null;
+        const fullGrams = resolvedUsage.reduce((t, e) => t + (parseFloat(e.amount) || 0), 0);
+
+        if (partial && partial.layer && partial.totalLayers && fullGrams > 0)
+        {
+            const pct = Math.min(100, Math.round(partial.layer / partial.totalLayers * 100));
+            const wasted = document.createElement("p");
+            wasted.className = "gcodeVerified";
+            wasted.textContent = `Stopped at layer ${partial.layer}/${partial.totalLayers} (${pct}%) - about ${(fullGrams * pct / 100).toFixed(0)} g of ${fullGrams.toFixed(0)} g used (estimate)`;
+            detail.appendChild(wasted);
         }
 
         const fixBtn = document.createElement("button");

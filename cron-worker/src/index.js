@@ -302,6 +302,25 @@ async function runPrintWatch(env, snapshots) {
 
     const hasSubtaskInfo = Boolean(state.subtaskName) && Boolean(state.currentStart);
 
+    console.log(`progress: layer ${snapshot.layerNum ?? "?"}/${snapshot.totalLayerNum ?? "?"} gcodeState=${JSON.stringify(gcodeState)}`);
+
+    // Stopped/failed print: remember how far it got so the dashboard can show an estimate of the filament wasted.
+    // FINISH is excluded (a completed print is deducted in full); one KV write per stopped print.
+    if (wasRunning && (gcodeState === "FAILED" || gcodeState === "IDLE") && hasSubtaskInfo) {
+        try {
+            await apiPost(`${BASE_URL}/api/print-partial`, env.FILAMENT_SYNC_SECRET, {
+                printName: state.subtaskName,
+                startTime: state.currentStart,
+                layer: snapshot.layerNum,
+                totalLayers: snapshot.totalLayerNum,
+                outcome: gcodeState,
+            });
+            console.log(`pushed partial-print progress: layer ${snapshot.layerNum}/${snapshot.totalLayerNum}`);
+        } catch (e) {
+            console.log(`partial-print push failed: ${e.message}`);
+        }
+    }
+
     // Tray/color correction: FINISH-only on purpose - a PAUSE must never be
     // mistaken for a finish (see print_watch.py's long incident comment).
     if (wasRunning && gcodeState === "FINISH" && hasSubtaskInfo) {
