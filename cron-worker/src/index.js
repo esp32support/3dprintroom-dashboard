@@ -154,7 +154,9 @@ function sameState(a, b) {
         && a.currentStart === b.currentStart
         && JSON.stringify(a.trayNowSeen) === JSON.stringify(b.trayNowSeen)
         && (a.startTotalKwh ?? null) === (b.startTotalKwh ?? null)
-        && Boolean(a.busy) === Boolean(b.busy);
+        && Boolean(a.busy) === Boolean(b.busy)
+        && (a.lastLayer ?? 0) === (b.lastLayer ?? 0)
+        && (a.lastTotal ?? 0) === (b.lastTotal ?? 0);
 }
 
 async function pushTrayColorCorrection(env, state, traySeen, trays) {
@@ -302,6 +304,18 @@ async function runPrintWatch(env, snapshots) {
 
     const hasSubtaskInfo = Boolean(state.subtaskName) && Boolean(state.currentStart);
 
+    // The printer resets layer_num to 0 the moment a print is stopped, so remember the layer reached. Kept in 5% steps:
+    // a KV write per layer would eat the free-tier quota, this is at most ~20 writes per print.
+    let lastLayer = isNewPrint ? 0 : (state.lastLayer || 0);
+    let lastTotal = isNewPrint ? 0 : (state.lastTotal || 0);
+    const curLayer = Number(snapshot.layerNum);
+    const curTotal = Number(snapshot.totalLayerNum);
+
+    if (nowRunning && curLayer > 0 && curTotal > 0 && Math.floor(curLayer / curTotal * 20) !== Math.floor(lastLayer / (lastTotal || 1) * 20)) {
+        lastLayer = curLayer;
+        lastTotal = curTotal;
+    }
+
     console.log(`progress: layer ${snapshot.layerNum ?? "?"}/${snapshot.totalLayerNum ?? "?"} gcodeState=${JSON.stringify(gcodeState)}`);
 
     // Stopped/failed print: remember how far it got so the dashboard can show an estimate of the filament wasted.
@@ -311,11 +325,11 @@ async function runPrintWatch(env, snapshots) {
             await apiPost(`${BASE_URL}/api/print-partial`, env.FILAMENT_SYNC_SECRET, {
                 printName: state.subtaskName,
                 startTime: state.currentStart,
-                layer: snapshot.layerNum,
-                totalLayers: snapshot.totalLayerNum,
+                layer: lastLayer,
+                totalLayers: lastTotal,
                 outcome: gcodeState,
             });
-            console.log(`pushed partial-print progress: layer ${snapshot.layerNum}/${snapshot.totalLayerNum}`);
+            console.log(`pushed partial-print progress: layer ${lastLayer}/${lastTotal}`);
         } catch (e) {
             console.log(`partial-print push failed: ${e.message}`);
         }
@@ -364,6 +378,8 @@ async function runPrintWatch(env, snapshots) {
         trayNowSeen: [...traySeen].sort((a, b) => a - b),
         startTotalKwh,
         busy,
+        lastLayer,
+        lastTotal,
     };
 
     const oldState = {
@@ -373,6 +389,8 @@ async function runPrintWatch(env, snapshots) {
         trayNowSeen: [...(state.trayNowSeen || [])].sort((a, b) => a - b),
         startTotalKwh: state.startTotalKwh ?? null,
         busy: Boolean(state.busy),
+        lastLayer: state.lastLayer || 0,
+        lastTotal: state.lastTotal || 0,
     };
 
     if (!sameState(newState, oldState)) {
