@@ -156,7 +156,8 @@ function sameState(a, b) {
         && (a.startTotalKwh ?? null) === (b.startTotalKwh ?? null)
         && Boolean(a.busy) === Boolean(b.busy)
         && (a.lastLayer ?? 0) === (b.lastLayer ?? 0)
-        && (a.lastTotal ?? 0) === (b.lastTotal ?? 0);
+        && (a.lastTotal ?? 0) === (b.lastTotal ?? 0)
+        && (a.lastPct ?? 0) === (b.lastPct ?? 0);
 }
 
 async function pushTrayColorCorrection(env, state, traySeen, trays) {
@@ -306,17 +307,23 @@ async function runPrintWatch(env, snapshots) {
 
     // The printer resets layer_num to 0 the moment a print is stopped, so remember the layer reached. Kept in 5% steps:
     // a KV write per layer would eat the free-tier quota, this is at most ~20 writes per print.
+    // Progress = the printer's own percentage (mc_percent, what its screen shows); falls back to layer share if absent.
+    // The layer share runs ahead of the real filament share (76% progress was layer 403/464 = 87%), so it is only a fallback.
     let lastLayer = isNewPrint ? 0 : (state.lastLayer || 0);
     let lastTotal = isNewPrint ? 0 : (state.lastTotal || 0);
+    let lastPct = isNewPrint ? 0 : (state.lastPct || 0);
     const curLayer = Number(snapshot.layerNum);
     const curTotal = Number(snapshot.totalLayerNum);
+    const mcPct = Number(snapshot.mcPercent);
+    const curPct = mcPct > 0 ? mcPct : (curLayer > 0 && curTotal > 0 ? Math.round(curLayer / curTotal * 100) : 0);
 
-    if (nowRunning && curLayer > 0 && curTotal > 0 && Math.floor(curLayer / curTotal * 20) !== Math.floor(lastLayer / (lastTotal || 1) * 20)) {
-        lastLayer = curLayer;
-        lastTotal = curTotal;
+    if (nowRunning && curPct > 0 && Math.floor(curPct / 5) !== Math.floor(lastPct / 5)) {
+        lastPct = curPct;
+        lastLayer = curLayer > 0 ? curLayer : lastLayer;
+        lastTotal = curTotal > 0 ? curTotal : lastTotal;
     }
 
-    console.log(`progress: layer ${snapshot.layerNum ?? "?"}/${snapshot.totalLayerNum ?? "?"} gcodeState=${JSON.stringify(gcodeState)}`);
+    console.log(`progress: ${snapshot.mcPercent ?? "?"}% layer ${snapshot.layerNum ?? "?"}/${snapshot.totalLayerNum ?? "?"} gcodeState=${JSON.stringify(gcodeState)}`);
 
     // Stopped/failed print: remember how far it got so the dashboard can show an estimate of the filament wasted.
     // FINISH is excluded (a completed print is deducted in full); one KV write per stopped print.
@@ -325,11 +332,12 @@ async function runPrintWatch(env, snapshots) {
             await apiPost(`${BASE_URL}/api/print-partial`, env.FILAMENT_SYNC_SECRET, {
                 printName: state.subtaskName,
                 startTime: state.currentStart,
+                pct: lastPct,
                 layer: lastLayer,
                 totalLayers: lastTotal,
                 outcome: gcodeState,
             });
-            console.log(`pushed partial-print progress: layer ${lastLayer}/${lastTotal}`);
+            console.log(`pushed partial-print progress: ${lastPct}% (layer ${lastLayer}/${lastTotal})`);
         } catch (e) {
             console.log(`partial-print push failed: ${e.message}`);
         }
@@ -380,6 +388,7 @@ async function runPrintWatch(env, snapshots) {
         busy,
         lastLayer,
         lastTotal,
+        lastPct,
     };
 
     const oldState = {
@@ -391,6 +400,7 @@ async function runPrintWatch(env, snapshots) {
         busy: Boolean(state.busy),
         lastLayer: state.lastLayer || 0,
         lastTotal: state.lastTotal || 0,
+        lastPct: state.lastPct || 0,
     };
 
     if (!sameState(newState, oldState)) {

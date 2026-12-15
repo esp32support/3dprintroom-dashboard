@@ -21,7 +21,7 @@ function jsonResponse(obj, status = 200) {
 }
 
 function emptyState() {
-    return { gcodeState: "", subtaskName: "", currentStart: "", trayNowSeen: [], startTotalKwh: null, idleSince: null, busy: false, lastLayer: 0, lastTotal: 0 };
+    return { gcodeState: "", subtaskName: "", currentStart: "", trayNowSeen: [], startTotalKwh: null, idleSince: null, busy: false, lastLayer: 0, lastTotal: 0, lastPct: 0 };
 }
 
 function checkAuth(request, env) {
@@ -142,6 +142,7 @@ export async function onRequestPost(context) {
         busy,
         lastLayer: Number(body.lastLayer) > 0 ? Number(body.lastLayer) : 0,
         lastTotal: Number(body.lastTotal) > 0 ? Number(body.lastTotal) : 0,
+        lastPct: Number(body.lastPct) > 0 ? Number(body.lastPct) : 0,
     };
 
     await env.FILAMENT_KV.put(KV_KEY, JSON.stringify(state));

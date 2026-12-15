@@ -1,5 +1,5 @@
 // /api/print-partial - how far a print got before it was stopped/failed.
-// POST (X-Sync-Secret, from cron-worker): { printName, startTime, layer, totalLayers, outcome }
+// POST (X-Sync-Secret, from cron-worker): { printName, startTime, pct, layer, totalLayers, outcome } or { printName, startTime, perColour: [{material,color,grams}] }
 // GET (session cookie or X-Sync-Secret): { partials: { "<printName>__<startTime>": {...} } }
 // One KV write per stopped print, so it costs nothing against the free-tier write budget.
 // The dashboard turns layer/totalLayers into an ESTIMATE of grams used (slicer weight x layer share);
@@ -57,17 +57,35 @@ export async function onRequestPost(context) {
     const raw = await env.FILAMENT_KV.get(KV_KEY);
     const all = raw ? JSON.parse(raw) : {};
 
-    all[`${printName}__${startTime}`] = {
-        layer: Number.isFinite(layer) && layer > 0 ? layer : null,
-        totalLayers: Number.isFinite(totalLayers) && totalLayers > 0 ? totalLayers : null,
-        outcome: String(body.outcome || ""),
-        at: new Date().toISOString(),
-    };
+    const key = `${printName}__${startTime}`;
+    const entry = all[key] || {};
+
+    // Two writers share one entry: the cron worker (how far it got) and the LAN gcode agent (grams per colour).
+    // Each only replaces its own fields, so neither wipes the other's.
+    if (body.perColour !== undefined) {
+        entry.perColour = Array.isArray(body.perColour)
+            ? body.perColour.slice(0, 8).map((c) => ({
+                material: String(c.material || ""),
+                color: String(c.color || ""),
+                grams: Math.round(Number(c.grams) * 100) / 100 || 0,
+            }))
+            : null;
+        entry.perColourAt = new Date().toISOString();
+    } else {
+        const pct = Number(body.pct);
+        entry.pct = Number.isFinite(pct) && pct > 0 ? Math.min(100, pct) : null;
+        entry.layer = Number.isFinite(layer) && layer > 0 ? layer : null;
+        entry.totalLayers = Number.isFinite(totalLayers) && totalLayers > 0 ? totalLayers : null;
+        entry.outcome = String(body.outcome || "");
+        entry.at = new Date().toISOString();
+    }
+
+    all[key] = entry;
 
     // Oldest first out: keys are insertion-ordered, so dropping from the front keeps the newest.
     const keys = Object.keys(all);
     for (const k of keys.slice(0, Math.max(0, keys.length - MAX_ENTRIES))) delete all[k];
 
     await env.FILAMENT_KV.put(KV_KEY, JSON.stringify(all));
-    return jsonResponse({ ok: true, key: `${printName}__${startTime}` });
+    return jsonResponse({ ok: true, key });
 }

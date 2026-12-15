@@ -1543,18 +1543,39 @@ function renderPrintHistory(items)
             detail.appendChild(none);
         }
 
-        // Stopped/failed print: show an ESTIMATE of the filament that was already used (display only, never deducted).
-        // shortcut: grams x layer share is only a rough figure and not split per colour, upgrade = per-colour gcode parse.
+        // Stopped/failed print: show an ESTIMATE of the filament already used (display only, never deducted).
+        // Quick estimate = slicer grams x the printer's own progress % (layer share only as a fallback, it runs ahead).
+        // Per-colour grams come later from the LAN gcode agent (scripts/partial_gcode_agent.py) and win when present.
         const partial = notFinished ? printPartials[historyKey] : null;
         const fullGrams = resolvedUsage.reduce((t, e) => t + (parseFloat(e.amount) || 0), 0);
 
-        if (partial && partial.layer && partial.totalLayers && fullGrams > 0)
+        if (partial)
         {
-            const pct = Math.min(100, Math.round(partial.layer / partial.totalLayers * 100));
-            const wasted = document.createElement("p");
-            wasted.className = "gcodeVerified";
-            wasted.textContent = `Stopped at layer ${partial.layer}/${partial.totalLayers} (${pct}%) - about ${(fullGrams * pct / 100).toFixed(0)} g of ${fullGrams.toFixed(0)} g used (estimate)`;
-            detail.appendChild(wasted);
+            const pct = partial.pct || (partial.layer && partial.totalLayers ? Math.round(partial.layer / partial.totalLayers * 100) : 0);
+            const quick = fullGrams > 0 && pct > 0 ? fullGrams * Math.min(100, pct) / 100 : 0;
+            const parts = [];
+
+            if (pct > 0)
+                parts.push(`stopped at ${Math.min(100, pct)}%${partial.layer && partial.totalLayers ? ` (layer ${partial.layer}/${partial.totalLayers})` : ""}`);
+
+            if (partial.perColour && partial.perColour.length > 0)
+            {
+                const sum = partial.perColour.reduce((t, c) => t + c.grams, 0);
+                parts.push("used about " + partial.perColour.map(c => `${c.grams.toFixed(1)} g ${c.material}`).join(" + ") + " (from gcode)");
+
+                if (quick > 0 && Math.abs(sum - quick) / quick > 0.15)
+                    parts.push(`quick estimate was ${quick.toFixed(0)} g - differs by more than 15%`);
+            }
+            else if (quick > 0)
+                parts.push(`about ${quick.toFixed(0)} g of ${fullGrams.toFixed(0)} g used (estimate)`);
+
+            if (parts.length > 1)
+            {
+                const wasted = document.createElement("p");
+                wasted.className = "gcodeVerified";
+                wasted.textContent = parts.join(" - ");
+                detail.appendChild(wasted);
+            }
         }
 
         const fixBtn = document.createElement("button");
