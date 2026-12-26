@@ -5206,11 +5206,28 @@ async function onFixHistoryFilament(item, matchedTask)
     if (colorHexInput === null)
         return;
 
+    // A print started on the printer itself has no Bambu record, so there is no weight to deduct unless typed here.
+    let weight = existing && existing.weight;
+
+    if (!matchedTask)
+    {
+        const gramsInput = window.prompt("Grams used (empty = nothing is deducted):", weight || "");
+
+        if (gramsInput === null)
+            return;
+
+        const grams = parseFloat(gramsInput.replace(",", "."));
+
+        if (grams > 0)
+            weight = grams;
+    }
+
     await withFreshLibrary(lib =>
     {
         lib.historyOverrides[key] = {
             material: material.trim(),
             colorHex: colorHexInput.replace("#", "").toUpperCase(),
+            ...(weight > 0 ? { weight } : {}),
         };
 
         // A correction made after the fact is pointless if deduction

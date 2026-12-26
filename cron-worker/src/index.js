@@ -136,7 +136,14 @@ function assignedFilamentForSlot(library, slot) {
 }
 
 function findMatchingTask(tasks, subtaskName, currentStart) {
-    const candidates = tasks.filter((t) => t.title === subtaskName);
+    let candidates = tasks.filter((t) => t.title === subtaskName);
+
+    // A reprint started on the printer itself has no cloud task and reports the file name ("x.3mf"): use the
+    // cloud task of the same file for the weight.
+    if (candidates.length === 0) {
+        const base = subtaskName.replace(/(\.gcode)?\.3mf$/i, "");
+        candidates = tasks.filter((t) => t.title === base);
+    }
 
     if (candidates.length === 0) return null;
     if (candidates.length === 1) return candidates[0];
