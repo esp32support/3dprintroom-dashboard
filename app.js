@@ -3110,8 +3110,17 @@ async function notePause(data)
         {
             lib.pauses = lib.pauses || {};
 
-            if (lib.pauses[key] !== 6)
-                lib.pauses[key] = stage;
+            if (lib.pauses[key] === 6)
+                return;
+
+            lib.pauses[key] = stage;
+
+            // How far the print was when the roll ran out: that is what the old roll really gave.
+            if (stage === 6 && Number(data.mcPercent) > 0)
+            {
+                lib.runoutPct = lib.runoutPct || {};
+                lib.runoutPct[key] = Number(data.mcPercent);
+            }
         });
     }
     finally
@@ -3930,6 +3939,7 @@ async function loadFilamentLibrary()
                 migrations: data.migrations || [],
                 recoveredTaskIds: data.recoveredTaskIds || [],
                 pauses: data.pauses || {},
+                runoutPct: data.runoutPct || {},
             };
         }
     }
@@ -6151,6 +6161,10 @@ async function processFilamentDeductions(items)
                 const queue = [{ filament, spool: target },
                     ...(swapped ? carryOverSpools(filamentLibrary.filaments, filament, target) : [])];
                 let left = delta;
+                // Single filament, roll nearly empty on record: split at the runout's progress, not at the
+                // record's guess. A record above 150 g is not the roll that ran out, so it is never emptied.
+                const at = Math.min(...pauses.map(i => (filamentLibrary.runoutPct || {})[`${i.name}__${i.start}`] || 100));
+                const measured = already === 0 && details.length === 1 && at < 100 && target.remaining <= 150;
 
                 queue.forEach(({ filament: from, spool }) =>
                 {
@@ -6158,8 +6172,9 @@ async function processFilamentDeductions(items)
                         return;
 
                     const before = spool.remaining;
-                    const take = Math.min(before, left);
-                    spool.remaining = before - take;
+                    const ranOut = measured && spool === target;
+                    const take = ranOut ? d.weight * at / 100 : Math.min(before, left);
+                    spool.remaining = ranOut ? 0 : before - take;
                     left -= take;
                     if (spool.remaining <= 0 && !spool.emptiedAt)
                         spool.emptiedAt = new Date().toISOString();
