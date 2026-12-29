@@ -1379,6 +1379,7 @@ function findDeductionTarget(d)
     const filament = filamentLibrary.filaments
         .filter(f => f.material.toUpperCase() === (d.material || "").toUpperCase())
         .filter(f => !filamentIsStock(f))
+        .filter(f => (f.spools || []).some(s => !s.removedAt && s.remaining > 0))   // an empty or cleared card takes nothing
         .map(f => ({ f, dist: colorDistance(d.colorHex, (f.colorHex || "").toUpperCase()) }))
         .sort((a, b) => a.dist - b.dist)
         .find(c => c.dist <= COLOR_MATCH_THRESHOLD)?.f;
@@ -6087,6 +6088,7 @@ async function processFilamentDeductions(items)
                     // A sealed spare (Stock) is never a fuzzy-match target: only a slot
                     // assignment (which clears the Stock flag) may start drawing it down.
                     .filter(f => !filamentIsStock(f))
+                    .filter(f => (f.spools || []).some(s => !s.removedAt && s.remaining > 0))   // an empty or cleared card takes nothing
                     .map(f => ({ f, dist: colorDistance(hex, (f.colorHex || "").toUpperCase()) }))
                     .sort((a, b) => a.dist - b.dist)
                     .find(c => c.dist <= COLOR_MATCH_THRESHOLD)?.f;
