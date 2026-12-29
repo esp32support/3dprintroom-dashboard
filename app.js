@@ -3094,9 +3094,13 @@ let savingPause = false;
 
 async function notePause(data)
 {
-    const stage = Number(data.stageCur);
     const key = `${data.subtaskName}__${data.currentStart}`;
     const known = (filamentLibrary.pauses || {})[key];
+    // A1 + AMS lite reports stg_cur 0 on a runout (seen live), so an active tray that is already empty when the
+    // pause is first seen counts too. A tray emptied later in a user pause (stage 16) does not.
+    const active = (data.trays || []).find(tr => tr.id === Number(data.trayNow) && tr.id < 254);
+    const trayEmpty = known === undefined && Number(data.stageCur) !== 16 && !!active && !active.type;
+    const stage = trayEmpty ? 6 : Number(data.stageCur);
 
     if (data.gcodeState !== "PAUSE" || !data.subtaskName || !data.currentStart || !filamentLibraryLoaded
         || savingPause || known === 6 || (known !== undefined && stage !== 6))
