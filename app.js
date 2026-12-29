@@ -5764,6 +5764,22 @@ function overrideAlreadyApplied(key, override)
     });
 }
 
+// Rolls that can take over when one runs out mid-print: other spools of the same
+// card first, then cards of the same material and colour, opened before sealed stock.
+function carryOverSpools(filaments, filament, first)
+{
+    const hex = (filament.colorHex || "").toUpperCase();
+    const others = filaments
+        .filter(f => f !== filament && f.material.toUpperCase() === filament.material.toUpperCase()
+            && colorDistance(hex, (f.colorHex || "").toUpperCase()) <= COLOR_MATCH_THRESHOLD)
+        .sort((a, b) => filamentIsStock(a) - filamentIsStock(b));
+
+    return [filament, ...others].flatMap(f => (f.spools || [])
+        .filter(s => s !== first && s.remaining > 0 && !s.removedAt)
+        .sort((a, b) => a.remaining - b.remaining)
+        .map(spool => ({ filament: f, spool })));
+}
+
 async function processFilamentDeductions(items)
 {
     if (!filamentLibraryLoaded || !items || items.length === 0)
@@ -5919,8 +5935,10 @@ async function processFilamentDeductions(items)
         if (!override)
         {
             const startMs = parseDeviceTime(item.start)?.getTime();
+            // A paused or failed segment deducted nothing, so it is not "this print, already counted".
+            const unfinished = new Set(items.filter(i => i.outcome && i.outcome !== "FINISH").map(i => `${i.name}__${i.start}`));
             const nearbyKey = startMs != null
-                ? findNearbyProcessedKey(filamentLibrary.processedPrints, item.name, startMs, 10 * 60 * 1000)
+                ? findNearbyProcessedKey(filamentLibrary.processedPrints.filter(k => !unfinished.has(k)), item.name, startMs, 10 * 60 * 1000)
                 : null;
 
             if (nearbyKey)
@@ -6088,20 +6106,38 @@ async function processFilamentDeductions(items)
 
             if (delta > 0)
             {
-                const before = target.remaining;
-                target.remaining = Math.max(0, before - delta);
-                if (target.remaining <= 0 && !target.emptiedAt)
-                    target.emptiedAt = new Date().toISOString();
-                log[hex] = { grams: already + delta, filamentId: filament.id };
-                changed = true;
+                // Paused and short on filament means the roll was swapped mid-print.
+                const swapped = items.some(i => i.outcome === "PAUSE" && i.name === item.name && i.taskId === item.taskId);
+                const queue = [{ filament, spool: target },
+                    ...(swapped ? carryOverSpools(filamentLibrary.filaments, filament, target) : [])];
+                let left = delta;
 
-                auditSpoolChange({
-                    ...resolved,
-                    spoolId: target.id,
-                    alreadyDeducted: already,
-                    delta,
-                    remainingBefore: before,
-                    remainingAfter: target.remaining,
+                queue.forEach(({ filament: from, spool }) =>
+                {
+                    if (left <= 0)
+                        return;
+
+                    const before = spool.remaining;
+                    const take = Math.min(before, left);
+                    spool.remaining = before - take;
+                    left -= take;
+                    if (spool.remaining <= 0 && !spool.emptiedAt)
+                        spool.emptiedAt = new Date().toISOString();
+                    delete from.stock;   // a roll that was drawn from is no longer sealed
+                    log[hex] = { grams: already + delta, filamentId: from.id };
+                    changed = true;
+
+                    auditSpoolChange({
+                        ...resolved,
+                        filamentId: from.id,
+                        filamentColor: from.color,
+                        filamentColorHex: from.colorHex,
+                        spoolId: spool.id,
+                        alreadyDeducted: already,
+                        delta: take,
+                        remainingBefore: before,
+                        remainingAfter: spool.remaining,
+                    });
                 });
             }
         });
