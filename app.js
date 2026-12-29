@@ -5766,11 +5766,14 @@ function overrideAlreadyApplied(key, override)
 
 // Rolls that can take over when one runs out mid-print: other spools of the same
 // card first, then cards of the same material and colour, opened before sealed stock.
+// The colour NAME must match too ("Basic White" / "White"): clear PETG has a near-white hex.
 function carryOverSpools(filaments, filament, first)
 {
     const hex = (filament.colorHex || "").toUpperCase();
+    const colourName = f => (f.color || "").trim().split(/\s+/).pop().toLowerCase();
     const others = filaments
         .filter(f => f !== filament && f.material.toUpperCase() === filament.material.toUpperCase()
+            && colourName(f) === colourName(filament)
             && colorDistance(hex, (f.colorHex || "").toUpperCase()) <= COLOR_MATCH_THRESHOLD)
         .sort((a, b) => filamentIsStock(a) - filamentIsStock(b));
 
