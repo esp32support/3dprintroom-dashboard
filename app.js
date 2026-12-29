@@ -3088,12 +3088,47 @@ loadPowerHistory();
 // a print is actively running gets an extra, more specific warning.
 let printerIsRunning = false;
 
+// Why each pause happened (Bambu stg_cur, 6 = filament ran out), keyed like its history row.
+// Only a runout pause lets a deduction move on to another roll.
+let savingPause = false;
+
+async function notePause(data)
+{
+    const stage = Number(data.stageCur);
+    const key = `${data.subtaskName}__${data.currentStart}`;
+    const known = (filamentLibrary.pauses || {})[key];
+
+    if (data.gcodeState !== "PAUSE" || !data.subtaskName || !data.currentStart || !filamentLibraryLoaded
+        || savingPause || known === 6 || (known !== undefined && stage !== 6))
+        return;
+
+    savingPause = true;
+
+    try
+    {
+        await withFreshLibrary(lib =>
+        {
+            lib.pauses = lib.pauses || {};
+
+            if (lib.pauses[key] !== 6)
+                lib.pauses[key] = stage;
+        });
+    }
+    finally
+    {
+        savingPause = false;
+    }
+}
+
 async function updatePrinter(data)
 {
     const state = data.gcodeState || "UNKNOWN";
     const bambuOk = data.bambuConnected === true;
 
     printerIsRunning = bambuOk && state === "RUNNING";
+
+    if (bambuOk)
+        notePause(data);
 
     // currentStart is stable across pause/resume for the SAME print (see
     // print_history.cpp's historyOnPrintStart()) - only changes when a
@@ -3894,6 +3929,7 @@ async function loadFilamentLibrary()
                 slotAssignments: data.slotAssignments || {},
                 migrations: data.migrations || [],
                 recoveredTaskIds: data.recoveredTaskIds || [],
+                pauses: data.pauses || {},
             };
         }
     }
@@ -6109,8 +6145,9 @@ async function processFilamentDeductions(items)
 
             if (delta > 0)
             {
-                // Paused and short on filament means the roll was swapped mid-print.
-                const swapped = items.some(i => i.outcome === "PAUSE" && i.name === item.name && i.taskId === item.taskId);
+                // Paused for "filament ran out" and short on filament means the roll was swapped mid-print.
+                const pauses = items.filter(i => i.outcome === "PAUSE" && i.name === item.name && i.taskId === item.taskId);
+                const swapped = pauses.some(i => (filamentLibrary.pauses || {})[`${i.name}__${i.start}`] === 6);
                 const queue = [{ filament, spool: target },
                     ...(swapped ? carryOverSpools(filamentLibrary.filaments, filament, target) : [])];
                 let left = delta;
@@ -6142,6 +6179,13 @@ async function processFilamentDeductions(items)
                         remainingAfter: spool.remaining,
                     });
                 });
+
+                if (left > 0 && pauses.length > 0)
+                    auditSpoolChange({
+                        ...resolved,
+                        event: "skip",
+                        reason: `${left.toFixed(2)} g more than the roll held was not moved to another roll (no "filament ran out" pause seen, or no other roll)`,
+                    });
             }
         });
 
